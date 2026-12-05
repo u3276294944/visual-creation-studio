@@ -1,0 +1,21 @@
+{
+  "name": "openbot-video-threejs",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "render": "node render_mp4.mjs"
+  },
+  "type": "module",
+  "dependencies": {
+    "@tweenjs/tween.js": "^25.0.0",
+    "ammojs-typed": "^1.1.0",
+    "animejs": "^4.5.0",
+    "playwright-core": "1.65.1",
+    "three": "0.187.0",
+    "tsl-textures": "^3.0.5",
+    "vite": "8.4.0"
+  },
+  "private": true
+}

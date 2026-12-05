@@ -1,0 +1,26 @@
+{
+  "name": "openbot-video-remotion",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "studio": "remotion studio src/index.tsx",
+    "check": "tsc",
+    "render": "remotion render src/index.tsx Smoke out/smoke_remotion.mp4 --codec=h264 --concurrency=2 --log=warn --browser-executable=\"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome\""
+  },
+  "type": "module",
+  "dependencies": {
+    "@react-three/fiber": "9.8.2",
+    "@remotion/cli": "4.0.547",
+    "@remotion/renderer": "4.0.547",
+    "@remotion/three": "4.0.547",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/three": "0.187.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.547",
+    "three": "0.187.0",
+    "typescript": "7.0.2"
+  },
+  "private": true
+}

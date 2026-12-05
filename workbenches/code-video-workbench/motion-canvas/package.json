@@ -1,0 +1,28 @@
+{
+  "name": "openbot-video-motion-canvas",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "check": "tsc",
+    "render": "node render_mp4.mjs"
+  },
+  "type": "module",
+  "dependencies": {
+    "@motion-canvas/2d": "3.17.2",
+    "@motion-canvas/core": "3.17.2",
+    "@motion-canvas/ffmpeg": "3.17.2",
+    "@motion-canvas/ui": "3.17.2",
+    "@motion-canvas/vite-plugin": "3.17.2",
+    "playwright-core": "1.65.1",
+    "typescript": "7.0.2",
+    "vite": "6.4.6"
+  },
+  "private": true,
+  "overrides": {
+    "@motion-canvas/vite-plugin": {
+      "vite": "$vite"
+    }
+  }
+}
