@@ -1,0 +1,180 @@
+#!/usr/bin/env python3
+"""Isolated multi-account wrapper for google-colab-cli (ADC + per-account sessions.json).
+Leaves default 'main' account (macOS Keyring) completely untouched.
+
+Usage:
+  colab-acct login <name>          # Authorize a Google account (e.g. pro2, pro3) into isolated ADC file
+  colab-acct run <name> <args...>  # Run any colab subcommand under <name> (use 'main' for default account)
+  colab-acct list                  # List configured accounts
+  colab-acct status-all            # Show active sessions & compute unit balance across all accounts
+  colab-acct stop-all              # Stop all active sessions across all accounts and verify zero billing
+"""
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+from importlib import resources
+
+from colab_cli.auth import PUBLIC_SCOPES, REMOTE_REDIRECT_URI
+from google_auth_oauthlib.flow import InstalledAppFlow
+
+BASE_DIR = os.path.expanduser("~/.config/colab-cli/accounts")
+COLAB_BIN = os.environ.get("COLAB_BIN") or shutil.which("colab") or os.path.expanduser("~/.local/bin/colab")
+
+
+def _ensure_base():
+    os.makedirs(BASE_DIR, mode=0o700, exist_ok=True)
+
+
+def _acct_paths(name: str):
+    if not name or any(c in name for c in ("/", "\\", "..", " ")):
+        raise SystemExit(f"Invalid account name: {name!r}")
+    d = os.path.join(BASE_DIR, name)
+    return d, os.path.join(d, "adc.json"), os.path.join(d, "sessions.json")
+
+
+def _load_client_config():
+    p = os.path.expanduser("~/.colab-cli-oauth-config.json")
+    if os.path.exists(p):
+        with open(p, "r", encoding="utf-8") as f:
+            return json.load(f)
+    res = resources.files("colab_cli").joinpath("oauth_config.json")
+    return json.loads(res.read_text(encoding="utf-8"))
+
+
+def _list_extra_accounts():
+    if not os.path.isdir(BASE_DIR):
+        return []
+    out = []
+    for n in sorted(os.listdir(BASE_DIR)):
+        adc = os.path.join(BASE_DIR, n, "adc.json")
+        if os.path.isfile(adc):
+            out.append(n)
+    return out
+
+
+def _build_cmd_env(name: str, extra_args):
+    env = os.environ.copy()
+    env["REQUEST_TIMEOUT"] = env.get("REQUEST_TIMEOUT", "60")
+    if name in ("main", "default"):
+        return [COLAB_BIN, *extra_args], env
+    _, adc, sess = _acct_paths(name)
+    if not os.path.isfile(adc):
+        raise SystemExit(f"Account '{name}' not configured. Run: colab-acct login {name}")
+    env["GOOGLE_APPLICATION_CREDENTIALS"] = adc
+    return [COLAB_BIN, "--auth", "adc", "--config", sess, *extra_args], env
+
+
+def cmd_login(name: str):
+    if name in ("main", "default"):
+        raise SystemExit("Use standard `colab` for 'main'. Pick a distinct name like 'pro2' or 'pro3'.")
+    _ensure_base()
+    d, adc, sess = _acct_paths(name)
+    os.makedirs(d, mode=0o700, exist_ok=True)
+
+    client_config = _load_client_config()
+    flow = InstalledAppFlow.from_client_config(client_config, list(PUBLIC_SCOPES))
+    flow.redirect_uri = REMOTE_REDIRECT_URI
+    auth_url, _ = flow.authorization_url(
+        access_type="offline",
+        prompt="select_account consent",
+        token_usage="remote",
+    )
+    print(f"\n=== 登录隔离 Colab 账号 [{name}] ===", flush=True)
+    print("1. 请将下方链接复制到你要登录的那个 Gemini Pro 账号对应的浏览器窗口（或无痕窗口）打开：\n", flush=True)
+    print("  " + auth_url + "\n", flush=True)
+    print("2. 登录并同意授权后，复制页面显示的授权码（Authorization code）粘贴到下方并回车：", flush=True)
+    code = input("Authorization code: ").strip()
+    if not code:
+        raise SystemExit("Empty authorization code; aborted.")
+
+    flow.fetch_token(code=code)
+    creds = flow.credentials
+    if not creds.refresh_token:
+        raise SystemExit("No refresh_token returned; please re-run and approve consent.")
+
+    payload = {
+        "type": "authorized_user",
+        "client_id": creds.client_id,
+        "client_secret": creds.client_secret,
+        "refresh_token": creds.refresh_token,
+        "token_uri": creds.token_uri or "https://oauth2.googleapis.com/token",
+    }
+    fd = os.open(adc, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    os.chmod(adc, stat.S_IRUSR | stat.S_IWUSR)
+
+    print(f"\n[OK] 凭据已安全保存（权限 600）至：{adc}", flush=True)
+    print(f"[OK] 独立会话文件：{sess}", flush=True)
+    print(f"\n正在校验账号 [{name}] 的 Colab 余额与会话...", flush=True)
+    cmd, env = _build_cmd_env(name, ["usage"])
+    subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL)
+    cmd2, env2 = _build_cmd_env(name, ["sessions"])
+    subprocess.run(cmd2, env=env2, stdin=subprocess.DEVNULL)
+
+
+def cmd_run(name: str, extra_args):
+    cmd, env = _build_cmd_env(name, extra_args)
+    p = subprocess.run(cmd, env=env)
+    sys.exit(p.returncode)
+
+
+def cmd_list():
+    print("main (default macOS Keyring)")
+    for n in _list_extra_accounts():
+        print(f"{n} (isolated ADC: ~/.config/colab-cli/accounts/{n}/)")
+
+
+def cmd_status_all():
+    accts = ["main"] + _list_extra_accounts()
+    for a in accts:
+        print(f"\n=== [{a}] ===", flush=True)
+        for sub in (["sessions"], ["usage"]):
+            cmd, env = _build_cmd_env(a, sub)
+            p = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+            out = (p.stdout or p.stderr or "").strip()
+            print(out if out else f"(exit {p.returncode})", flush=True)
+
+
+def cmd_stop_all():
+    accts = ["main"] + _list_extra_accounts()
+    for a in accts:
+        print(f"\n=== STOPPING ALL SESSIONS FOR [{a}] ===", flush=True)
+        cmd, env = _build_cmd_env(a, ["sessions"])
+        p = subprocess.run(cmd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True)
+        for line in (p.stdout or "").splitlines():
+            line = line.strip()
+            if line.startswith("[") and "]" in line:
+                sname = line[1 : line.index("]")]
+                if sname != "colab":
+                    print(f"  Stopping {a}:{sname} ...", flush=True)
+                    scmd, senv = _build_cmd_env(a, ["stop", "-s", sname])
+                    subprocess.run(scmd, env=senv, stdin=subprocess.DEVNULL)
+    cmd_status_all()
+
+
+def main():
+    if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
+        print(__doc__.strip())
+        sys.exit(0)
+    op = sys.argv[1]
+    if op == "login" and len(sys.argv) == 3:
+        cmd_login(sys.argv[2])
+    elif op == "run" and len(sys.argv) >= 4:
+        cmd_run(sys.argv[2], sys.argv[3:])
+    elif op == "list":
+        cmd_list()
+    elif op == "status-all":
+        cmd_status_all()
+    elif op == "stop-all":
+        cmd_stop_all()
+    else:
+        print(__doc__.strip(), file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()
