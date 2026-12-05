@@ -1,0 +1,46 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Dependencies & Virtual Environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Cloned Upstream Bases & Generated Work Projects
+upstream/
+projects/
+out/
+dist/
+logs/
+*.mcpb
+
+# Media & Large Render Artifacts
+*.mp4
+*.mov
+*.mkv
+*.webm
+*.mp3
+*.wav
+*.flac
+*.m4a
+*.blend
+*.blend1
+*.safetensors
+*.ckpt
+*.pt
+*.pth
+
+# Secrets, Credentials & Runtime State
+.env
+.env.*
+*.adc.json
+sessions.json
+*credentials*.json
+*cookies*.json
